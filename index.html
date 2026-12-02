@@ -230,7 +230,7 @@ function def(){
   return {tasks:[t('🧺','Faire une lessive',0),t('🧹','Passer l\'aspirateur',2),t('🗑️','Sortir les poubelles',3),t('🛁','Nettoyer la salle de bain',4),t('🛏️','Changer les draps',5),t('🪴','Arroser les plantes',7)],
     shop:[],hist:{},meals:{},events:[],memo:'',memoU:0,mu:{},gone:{},name:'Céline',fam:'',
     shifts:SHIFT0.map((x,i)=>({id:'s'+(i+1),e:x[0],n:x[1],h:x[2],c:x[3],u:0})),sched:{},profiles:[],
-    dishes:[],lists:[],infos:[],bins:[],msgs:[],fav:{}};
+    dishes:[],lists:[],infos:[],bins:[],msgs:[],fav:{},log:[]};
 }
 let st=(()=>{try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.tasks)return Object.assign(def(),s)}catch(e){}return def()})();
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
@@ -248,12 +248,14 @@ function tidy(){
   st.events=st.events.filter(e=>{const k=e.yearly||e.date>=yest;if(!k)gone(e.id);return k});
   const old=Date.now()-60*864e5;for(const k in st.gone)if(st.gone[k]<old)delete st.gone[k];
   const so=schedMin();for(const k in st.sched)if(k<so)delete st.sched[k];
+  const lo=logMin();st.log=(st.log||[]).filter(x=>x.d>=lo);
   // Petits messages : un coup de pouce ne dure qu'une journée, un petit mot lu disparaît après 30 jours.
   const d3=ymd(new Date(Date.now()-3*864e5)),m30=Date.now()-30*864e5;
   st.msgs=(st.msgs||[]).filter(m=>{const k=m.k==='pouce'?m.d>=d3:!(m.seen&&m.seen<m30);if(!k)gone(m.id);return k});
   saveLocal();
 }
 const schedMin=()=>ymd(new Date(Date.now()-120*864e5));
+const logMin=()=>ymd(new Date(Date.now()-400*864e5));
 function emptyMeals(){const n=Date.now();for(let d=0;d<7;d++)for(const k of['m','s'])st.mu[d+k]=n;st.meals={}}
 tidy();
 const isDone=t=>t.done===weekKey();
@@ -287,10 +289,27 @@ function taskRow(t,showDay){
     :`<button class="e" onclick="claim('${t.id}')" aria-label="Je m'en occupe">${esc(t.e)}</button>`;
   const lab=p?`<span class="whol" style="color:${c}">${d?'✓ Fait par '+(me?'moi':esc(p.name)):'🙋 '+(me?'Je m\'en occupe':esc(p.name)+' s\'en occupe')}</span>`:'';
   return `<div class="item ${d?'done':''}"><button class="ck" onclick="toggleTask('${t.id}')" aria-label="Fait">✓</button>${left}<span class="t" onclick="taskSheet('${t.id}')">${esc(t.t)}${t.rep?' <span class="rep">🔁</span>':''}${showDay?` <span class="rep">· ${t.day<7?DAYS[t.day]:'Semaine'}</span>`:''}${lab}</span><button class="x" onclick="askDelTask('${t.id}')" aria-label="Supprimer">🗑️</button></div>`}
+// Qui a fait combien de tâches : st.log={id:tâche_semaine,p:profil,d:jour,u}, partagé ; gardé 400 jours (logMin()).
+function logTask(t){const id=t.id+'_'+weekKey();st.log=(st.log||[]).filter(x=>x.id!==id);
+  if(t.done&&st.me){delete st.gone[id];st.log.push({id,p:st.me,d:ymd(new Date()),u:Date.now()})}else gone(id)}
+const monOf=k=>{const[y,m,d]=k.split('-').map(Number),x=new Date(y,m-1,d);x.setDate(d-(x.getDay()+6)%7);return ymd(x)};
+function tally(f){const c={};(st.log||[]).forEach(x=>{if(x.p&&f(x))c[x.p]=(c[x.p]||0)+1});return Object.entries(c).sort((a,b)=>b[1]-a[1])}
+const pName=id=>{const p=(st.profiles||[]).find(x=>x.id===id);return p?p.name:'?'};
+const tallyHTML=c=>c.length?c.map(([p,n])=>`<b style="color:${profCol(p)}">${esc(pName(p))}</b> ${n}`).join(' · '):'<span class="mut">rien encore</span>';
+function scoreSheet(){
+  const w={},m={};(st.log||[]).forEach(x=>{w[monOf(x.d)]=1;m[x.d.slice(0,7)]=1});
+  const wd=k=>{const[y,mo,d]=k.split('-').map(Number);return d+' '+MOIS[mo-1]};
+  const mn=k=>new Date(+k.slice(0,4),+k.slice(5,7)-1,1).toLocaleDateString('fr-BE',{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());
+  const row=(t,c)=>`<div class="item"><span class="t">${t}<span class="whol">${tallyHTML(c)}</span></span></div>`;
+  sheet(`<h3>🏆 Qui a fait le ménage</h3>
+  <div class="cat">Semaine par semaine</div>${Object.keys(w).sort().reverse().map(k=>row('Semaine du '+wd(k),tally(x=>monOf(x.d)===k))).join('')||'<p class="mut">Rien encore : ça se remplit quand on coche des tâches.</p>'}
+  <div class="cat">Mois par mois</div>${Object.keys(m).sort().reverse().map(k=>row(mn(k),tally(x=>x.d.slice(0,7)===k))).join('')||'<p class="mut">Rien encore.</p>'}
+  <p class="mut">On compte les tâches cochées par chacun (il faut avoir choisi « Qui utilise ce téléphone ? »).</p>
+  <button class="btn soft" onclick="closeSheet()">Fermer</button>`)}
 function askDelTask(id){ed={id};delTask()}
 function toggleTask(id){
   const t=st.tasks.find(x=>x.id===id);if(!t)return;
-  t.done=isDone(t)?null:weekKey();t.u=Date.now();if(t.done&&st.me){t.by=st.me;t.byW=t.done}buzz();save();render();
+  t.done=isDone(t)?null:weekKey();t.u=Date.now();if(t.done&&st.me){t.by=st.me;t.byW=t.done}logTask(t);buzz();save();render();
   if(t.done){const list=st.tasks.filter(x=>x.day===t.day);
     if(list.every(isDone)){confetti();toast(t.day===7?'Toutes les tâches de la semaine sont faites ! 🎉':'Bravo '+(st.name||'Céline')+', tout est fait pour '+DAYS[t.day].toLowerCase()+' ! 🎉')}}
 }
@@ -894,7 +913,8 @@ menage(){
   const list=dayF===8?all:all.filter(t=>t.day===dayF);
   // « Tout » : rangé par jour (lundi → dimanche, puis « n'importe quand »), les tâches faites en bas de chaque jour.
   const sorted=[...list].sort((a,b)=>(dayF===8?a.day-b.day:0)||isDone(a)-isDone(b));
-  return `<div class="card"><h2>✨ Ma semaine<small>${dn}/${all.length} faites</small></h2><div class="bar"><i style="width:${all.length?dn/all.length*100:0}%"></i></div></div>
+  return `<div class="card"><h2>✨ Ma semaine<small>${dn}/${all.length} faites</small></h2><div class="bar"><i style="width:${all.length?dn/all.length*100:0}%"></i></div>
+  <div class="mut" style="margin-top:8px" onclick="scoreSheet()">🏆 Cette semaine : ${tallyHTML(tally(x=>monOf(x.d)===weekKey()))} <span class="link">Historique ›</span></div></div>
   <div class="chips">${[...DAYS.map(d=>d.slice(0,3)),'🗓️ Semaine','Tout'].map((d,i)=>`<button class="chip ${i===dayF?'on':''}" onclick="dayF=${i};render()">${i===ti?'⭐ ':''}${d}${i<8&&cnt(i)?`<span class="n">${cnt(i)}</span>`:''}</button>`).join('')}</div>
   <div class="card">
     <h2>${dayF<7?(dayF===ti?'Aujourd\'hui · ':'')+DAYS[dayF]:dayF===7?'🗓️ N\'importe quand cette semaine':'Toutes les tâches'}</h2>
@@ -990,7 +1010,7 @@ function restore(inp){
   r.onload=()=>{try{const s=JSON.parse(r.result);if(!s.tasks)throw 0;const fam=st.fam,name=st.name;st=Object.assign(def(),s,{fam,name});tidy();save();closeSheet();render();toast('Données restaurées ✅')}catch(e){toast('Fichier non reconnu ❌')}inp.value=''};
   r.readAsText(f);
 }
-function wipe(){if(confirm('Effacer toutes les listes ? Elles seront aussi effacées sur l\'autre téléphone. Cette action est définitive.')){const g={...st.gone},n=Date.now();[...st.tasks,...st.shop,...st.events,...st.dishes,...st.lists,...st.infos,...st.bins,...st.msgs].forEach(x=>g[x.id]=n);const nm=st.name,sc={};for(const k in st.sched)sc[k]={v:'',u:n};st=def();st.name=nm;st.sched=sc;st.tasks.forEach(x=>g[x.id]=n);st.tasks=[];st.gone=g;st.memoU=n;emptyMeals();save();closeSheet();go('home');toast('Tout est remis à zéro')}}
+function wipe(){if(confirm('Effacer toutes les listes ? Elles seront aussi effacées sur l\'autre téléphone. Cette action est définitive.')){const g={...st.gone},n=Date.now();[...st.tasks,...st.shop,...st.events,...st.dishes,...st.lists,...st.infos,...st.bins,...st.msgs,...(st.log||[])].forEach(x=>g[x.id]=n);const nm=st.name,sc={};for(const k in st.sched)sc[k]={v:'',u:n};st=def();st.name=nm;st.sched=sc;st.tasks.forEach(x=>g[x.id]=n);st.tasks=[];st.gone=g;st.memoU=n;emptyMeals();save();closeSheet();go('home');toast('Tout est remis à zéro')}}
 
 // ---------- Installation ----------
 // Le lien peut s'ouvrir n'importe où (WhatsApp, Messenger, Safari, Chrome…) : un grand écran guide pas à pas.
@@ -1042,7 +1062,7 @@ function installBanner(){if(standalone()||st.noBanner)return '';
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){tidy();if(!$('#sh').classList.contains('on')&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){dayF=tab==='menage'?dayF:todayI();render()}}});
 
 // Version de l'appli : à changer à chaque mise à jour, avec la même valeur dans version.json.
-const APPV='2026-11-26.1';
+const APPV='2026-12-02.1';
 let SWR=null;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v='+APPV).then(r=>{SWR=r}).catch(()=>{});
 // Nouvelle version publiée ? On affiche « Nouvelle mise à jour disponible ».
@@ -1079,7 +1099,7 @@ function pack(s){
   const fav={};for(const k in s.fav||{})fav[hk(k)]=s.fav[k];
   const lists=(s.lists||[]).map(l=>({...l,items:asMap(l.items)}));   // les lignes d'une liste : rangées par id (pas de tableau dans Firebase)
   return norm({tasks:asMap(s.tasks),shop:asMap(s.shop),events:asMap(s.events),shifts:asMap(s.shifts),profiles:asMap(s.profiles),sched:s.sched,meals,memo:{v:s.memo||'',u:s.memoU||0},hist,gone:s.gone,
-    dishes:asMap(s.dishes),lists:asMap(lists),infos:asMap(s.infos),bins:asMap(s.bins),msgs:asMap(s.msgs),fav})||{};
+    dishes:asMap(s.dishes),lists:asMap(lists),infos:asMap(s.infos),bins:asMap(s.bins),msgs:asMap(s.msgs),fav,log:asMap(s.log)})||{};
 }
 function merge(a,b){
   a=a||{};b=b||{};const g={...(a.gone||{})};for(const k in b.gone||{})g[k]=Math.max(g[k]||0,b.gone[k]);
@@ -1090,8 +1110,9 @@ function merge(a,b){
   const hist={...(a.hist||{})};for(const k in b.hist||{})hist[k]=Math.max(hist[k]||0,b.hist[k]);
   const sched={...(a.sched||{})},so=schedMin();for(const k in b.sched||{})sched[k]=newer(sched[k],b.sched[k]);for(const k in sched)if(k<so)delete sched[k];
   const fav={...(a.fav||{})};for(const k in b.fav||{})fav[k]=newer(fav[k],b.fav[k]);
+  const log=lst('log'),lo=logMin();for(const k in log)if(!(log[k].d>=lo))delete log[k];
   return norm({tasks:lst('tasks'),shop:lst('shop'),events:lst('events'),shifts:lst('shifts'),profiles:lst('profiles'),sched,meals,memo:newer(a.memo,b.memo),hist,gone:g,
-    dishes:lst('dishes'),lists:lst('lists'),infos:lst('infos'),bins:lst('bins'),msgs:lst('msgs'),fav})||{};
+    dishes:lst('dishes'),lists:lst('lists'),infos:lst('infos'),bins:lst('bins'),msgs:lst('msgs'),fav,log})||{};
 }
 function unpack(m){
   const vals=o=>Object.values(o||{}).sort((x,y)=>x.id<y.id?-1:1);
@@ -1100,7 +1121,7 @@ function unpack(m){
   st.memo=(m.memo&&m.memo.v)||'';st.memoU=(m.memo&&m.memo.u)||0;
   st.hist={};for(const k in m.hist||{})st.hist[decodeURIComponent(k.slice(1))]=m.hist[k];
   st.shifts=vals(m.shifts);st.profiles=vals(m.profiles);st.sched=m.sched||{};applyMine();
-  st.dishes=vals(m.dishes);st.infos=vals(m.infos);st.bins=vals(m.bins);st.msgs=vals(m.msgs);
+  st.dishes=vals(m.dishes);st.infos=vals(m.infos);st.log=vals(m.log);st.bins=vals(m.bins);st.msgs=vals(m.msgs);
   st.lists=vals(m.lists).map(l=>({...l,items:Object.values(l.items||{}).sort((x,y)=>(x.o||0)-(y.o||0))}));
   st.fav={};for(const k in m.fav||{})st.fav[decodeURIComponent(k.slice(1))]=m.fav[k];
   st.gone=m.gone||{};

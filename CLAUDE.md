@@ -33,6 +33,7 @@ La session de développement ne peut pas joindre Firebase : tester avec un faux 
 ## Ménage : « je m'en occupe »
 Toucher le dessin d'une tâche (`claim()`) : `t.who`=profil, `t.whoW`=semaine (`weekKey()`), `t.wu`=heure ; `who:'-'` = personne cette semaine.
 `t.own` = « Toujours fait par » (fenêtre de la tâche) ; `whoOf()` = pris cette semaine, sinon `own`. `t.by`/`t.byW` = qui l'a cochée (« ✓ Fait par… »).
+Classement : chaque coche note `st.log={id:tâche_semaine,p,d,u}` (`logTask()`, décocher = `gone`), gardé 400 jours (`logMin()`, aussi dans `merge()`) ; ligne « 🏆 Cette semaine » sur Ménage, `scoreSheet()` = semaine par semaine et mois par mois.
 Pastille ronde à la couleur du profil (`profCol()`). Le lundi tout repart tout seul (rien à effacer). Notification aux autres : `claimReminders` (une par personne, 6 h max).
 
 ## Courses et repas
