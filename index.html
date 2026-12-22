@@ -289,30 +289,15 @@ function taskRow(t,showDay){
     :`<button class="e" onclick="claim('${t.id}')" aria-label="Je m'en occupe">${esc(t.e)}</button>`;
   const lab=p?`<span class="whol" style="color:${c}">${d?'✓ Fait par '+(me?'moi':esc(p.name)):'🙋 '+(me?'Je m\'en occupe':esc(p.name)+' s\'en occupe')}</span>`:'';
   return `<div class="item ${d?'done':''}"><button class="ck" onclick="toggleTask('${t.id}')" aria-label="Fait">✓</button>${left}<span class="t" onclick="taskSheet('${t.id}')">${esc(t.t)}${t.rep?' <span class="rep">🔁</span>':''}${showDay?` <span class="rep">· ${t.day<7?DAYS[t.day]:'Semaine'}</span>`:''}${lab}</span><button class="x" onclick="askDelTask('${t.id}')" aria-label="Supprimer">🗑️</button></div>`}
-// Qui a fait combien de tâches : st.log={id:tâche_semaine,p:profil,d:jour,u}, partagé ; gardé 400 jours (logMin()).
-function logTask(t){const id=t.id+'_'+weekKey();st.log=(st.log||[]).filter(x=>x.id!==id);
-  if(t.done&&st.me){delete st.gone[id];st.log.push({id,p:st.me,d:ymd(new Date()),u:Date.now()})}else gone(id)}
-const monOf=k=>{const[y,m,d]=k.split('-').map(Number),x=new Date(y,m-1,d);x.setDate(d-(x.getDay()+6)%7);return ymd(x)};
-function tally(f){const c={};(st.log||[]).forEach(x=>{if(x.p&&f(x))c[x.p]=(c[x.p]||0)+1});return Object.entries(c).sort((a,b)=>b[1]-a[1])}
-const pName=id=>{const p=(st.profiles||[]).find(x=>x.id===id);return p?p.name:'?'};
-const tallyHTML=c=>c.length?c.map(([p,n])=>`<b style="color:${profCol(p)}">${esc(pName(p))}</b> ${n}`).join(' · '):'<span class="mut">rien encore</span>';
-function scoreSheet(){
-  const w={},m={};(st.log||[]).forEach(x=>{w[monOf(x.d)]=1;m[x.d.slice(0,7)]=1});
-  const wd=k=>{const[y,mo,d]=k.split('-').map(Number);return d+' '+MOIS[mo-1]};
-  const mn=k=>new Date(+k.slice(0,4),+k.slice(5,7)-1,1).toLocaleDateString('fr-BE',{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());
-  const row=(t,c)=>`<div class="item"><span class="t">${t}<span class="whol">${tallyHTML(c)}</span></span></div>`;
-  sheet(`<h3>🏆 Qui a fait le ménage</h3>
-  <div class="cat">Semaine par semaine</div>${Object.keys(w).sort().reverse().map(k=>row('Semaine du '+wd(k),tally(x=>monOf(x.d)===k))).join('')||'<p class="mut">Rien encore : ça se remplit quand on coche des tâches.</p>'}
-  <div class="cat">Mois par mois</div>${Object.keys(m).sort().reverse().map(k=>row(mn(k),tally(x=>x.d.slice(0,7)===k))).join('')||'<p class="mut">Rien encore.</p>'}
-  <p class="mut">On compte les tâches cochées par chacun (il faut avoir choisi « Qui utilise ce téléphone ? »).</p>
-  <button class="btn soft" onclick="closeSheet()">Fermer</button>`)}
 function askDelTask(id){ed={id};delTask()}
 function toggleTask(id){
   const t=st.tasks.find(x=>x.id===id);if(!t)return;
-  t.done=isDone(t)?null:weekKey();t.u=Date.now();if(t.done&&st.me){t.by=st.me;t.byW=t.done}logTask(t);buzz();save();render();
+  t.done=isDone(t)?null:weekKey();t.u=Date.now();if(t.done&&st.me){t.by=st.me;t.byW=t.done}buzz();save();render();
   if(t.done){const list=st.tasks.filter(x=>x.day===t.day);
     if(list.every(isDone)){confetti();toast(t.day===7?'Toutes les tâches de la semaine sont faites ! 🎉':'Bravo '+(st.name||'Céline')+', tout est fait pour '+DAYS[t.day].toLowerCase()+' ! 🎉')}}
 }
+// On ne peut mettre une tâche que sur soi, jamais sur quelqu'un d'autre (celui qui l'a déjà prise reste affiché).
+const ownChoices=t=>(st.profiles||[]).filter(p=>p.id===st.me||p.id===t.own);
 function taskSheet(id){
   const t=id?st.tasks.find(x=>x.id===id):{e:'🧹',t:'',day:dayF<8?dayF:todayI(),rep:true};
   ed={id:id||'',e:t.e,day:t.day,own:t.own||''};
@@ -321,7 +306,7 @@ function taskSheet(id){
   ${id?'':`<div class="lbl">Idées</div><div class="chips">${SUG.map((s,i)=>`<button class="chip" onclick="pickSug(${i})">${s[0]} ${esc(s[1])}</button>`).join('')}</div>`}
   <div class="lbl">Quel jour ?</div><div class="chips wrap">${[...DAYS,'N\'importe quand'].map((d,i)=>`<button class="chip dch ${i===t.day?'on':''}" onclick="setDay(${i},this)">${i<7?d.slice(0,3)+'.':'🗓️ '+d}</button>`).join('')}</div>
   <label class="tog"><input type="checkbox" id="fr" ${t.rep?'checked':''}> 🔁 Revient chaque semaine</label>
-  ${(st.profiles||[]).length?`<div class="lbl">Toujours fait par</div><div class="chips wrap">${[{id:'',name:'Personne en particulier'},...st.profiles].map(p=>`<button class="chip och ${ed.own===p.id?'on':''}" onclick="ed.own='${p.id}';document.querySelectorAll('.och').forEach(x=>x.classList.remove('on'));this.classList.add('on')">${p.id?'🙋 ':''}${esc(p.name)}</button>`).join('')}</div>`:''}
+  ${ownChoices(t).length?`<div class="lbl">Toujours fait par</div><div class="chips wrap">${[{id:'',name:'Personne en particulier'},...ownChoices(t)].map(p=>`<button class="chip och ${ed.own===p.id?'on':''}" onclick="ed.own='${p.id}';document.querySelectorAll('.och').forEach(x=>x.classList.remove('on'));this.classList.add('on')">${p.id?'🙋 ':''}${p.id&&p.id===st.me?'Moi':esc(p.name)}</button>`).join('')}</div>`:''}
   <div class="row"><button class="btn" onclick="saveTask()">Enregistrer</button>${id?`<button class="btn del" onclick="delTask()">Supprimer</button>`:''}</div>`);
   if(!id)setTimeout(()=>$('#ft').focus(),250);
 }
@@ -893,7 +878,6 @@ home(){
   <div class="card"><h2>🧹 Ménage d'aujourd'hui<small onclick="dayF=${ti};go('menage')" class="link">Tout voir ›</small></h2>
     ${tdy.length?`<div class="row" style="align-items:flex-start;gap:14px">${ring(dn/tdy.length)}<div style="flex:1;min-width:0">${[...tdy].sort((a,b)=>isDone(a)-isDone(b)).map(t=>taskRow(t)).join('')}</div></div>`:`<div class="mut">Rien de prévu aujourd'hui, profite ! ☕</div>`}
     ${anyw.length?`<div class="cat">🗓️ Cette semaine, quand tu veux</div>${anyw.map(t=>taskRow(t)).join('')}`:''}
-    <div class="mut" style="margin-top:10px" onclick="scoreSheet()">🏆 Cette semaine : ${tallyHTML(tally(x=>monOf(x.d)===weekKey()))} <span class="link">Historique ›</span></div>
   </div>
   <div class="grid2">
     <div class="card" onclick="go('courses')"><h2>🛒 Courses</h2><div class="big">${left}</div><div class="mut">article${left>1?'s':''} à acheter</div></div>
@@ -914,8 +898,7 @@ menage(){
   const list=dayF===8?all:all.filter(t=>t.day===dayF);
   // « Tout » : rangé par jour (lundi → dimanche, puis « n'importe quand »), les tâches faites en bas de chaque jour.
   const sorted=[...list].sort((a,b)=>(dayF===8?a.day-b.day:0)||isDone(a)-isDone(b));
-  return `<div class="card"><h2>✨ Ma semaine<small>${dn}/${all.length} faites</small></h2><div class="bar"><i style="width:${all.length?dn/all.length*100:0}%"></i></div>
-  <div class="mut" style="margin-top:8px" onclick="scoreSheet()">🏆 Cette semaine : ${tallyHTML(tally(x=>monOf(x.d)===weekKey()))} <span class="link">Historique ›</span></div></div>
+  return `<div class="card"><h2>✨ Ma semaine<small>${dn}/${all.length} faites</small></h2><div class="bar"><i style="width:${all.length?dn/all.length*100:0}%"></i></div></div>
   <div class="chips">${[...DAYS.map(d=>d.slice(0,3)),'🗓️ Semaine','Tout'].map((d,i)=>`<button class="chip ${i===dayF?'on':''}" onclick="dayF=${i};render()">${i===ti?'⭐ ':''}${d}${i<8&&cnt(i)?`<span class="n">${cnt(i)}</span>`:''}</button>`).join('')}</div>
   <div class="card">
     <h2>${dayF<7?(dayF===ti?'Aujourd\'hui · ':'')+DAYS[dayF]:dayF===7?'🗓️ N\'importe quand cette semaine':'Toutes les tâches'}</h2>
@@ -1063,7 +1046,7 @@ function installBanner(){if(standalone()||st.noBanner)return '';
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){tidy();if(!$('#sh').classList.contains('on')&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){dayF=tab==='menage'?dayF:todayI();render()}}});
 
 // Version de l'appli : à changer à chaque mise à jour, avec la même valeur dans version.json.
-const APPV='2026-12-10.1';
+const APPV='2026-12-22.1';
 let SWR=null;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v='+APPV).then(r=>{SWR=r}).catch(()=>{});
 // Nouvelle version publiée ? On affiche « Nouvelle mise à jour disponible ».
